@@ -1,0 +1,8 @@
+# Xiaomi 12X (psyche) ColorOS 17 System Properties
+ro.product.model=2112123AC
+ro.product.name=psyche
+ro.product.device=psyche
+ro.product.manufacturer=Xiaomi
+ro.sf.lcd_density=440
+persist.sys.oplus.region=CN
+ro.oplus.display.screen_hole=0,0,0,0

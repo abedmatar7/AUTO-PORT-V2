@@ -1,0 +1,4 @@
+# Xiaomi 12X (psyche) Vendor Overrides for ColorOS 17
+# Disable conflicting dimlayer for Goodix optical FOD
+ro.vendor.fod.dimlayer.enable=false
+persist.vendor.fod.dimlayer.enable=false

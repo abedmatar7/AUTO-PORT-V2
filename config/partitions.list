@@ -1,0 +1,23 @@
+# Partition routing map for Xiaomi 12X (psyche) ColorOS 17 port
+# Format: <partition>:<source>   (source = base | port | port_optional)
+
+boot:base
+vendor_boot:base
+dtbo:base
+vendor:base
+odm:base
+
+system:port
+system_ext:port
+product:port
+
+my_bigball:port_optional
+my_carrier:port_optional
+my_company:port_optional
+my_engineering:port_optional
+my_heytap:port_optional
+my_manifest:port_optional
+my_preload:port_optional
+my_product:port_optional
+my_region:port_optional
+my_stock:port_optional
