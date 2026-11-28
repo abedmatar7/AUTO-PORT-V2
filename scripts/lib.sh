@@ -117,8 +117,12 @@ repack_partition_dir() {
   if [ "$fs_type" = "erofs" ]; then
     log "Repacking ${name} as EROFS..."
     local args=(-zlz4hc,9 -T 1230768000 --mount-point "/${name}")
-    [ -f "$fs_config" ] && args+=(--fs-config-file "$fs_config")
-    [ -f "$file_contexts" ] && args+=(--file-contexts "$file_contexts")
+    if [ -s "$fs_config" ] && mkfs.erofs --help 2>&1 | grep -q -- '--fs-config-file'; then
+      args+=(--fs-config-file "$fs_config")
+    fi
+    if [ -s "$file_contexts" ] && mkfs.erofs --help 2>&1 | grep -q -- '--file-contexts'; then
+      args+=(--file-contexts "$file_contexts")
+    fi
     mkfs.erofs "${args[@]}" "$out_img" "$src_dir" >/dev/null
   else
     local used_kb extra_mb size_bytes
