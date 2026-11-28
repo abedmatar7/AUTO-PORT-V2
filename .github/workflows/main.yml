@@ -1,0 +1,153 @@
+name: Build ColorOS 17 Port (Xiaomi 12X / psyche)
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_rom_url:
+        description: "Xiaomi 12X (psyche) BASE ROM URL (.zip OTA or .tgz fastboot)"
+        required: true
+        type: string
+      port_rom_url:
+        description: "ColorOS 17 OPPO/OnePlus/Realme PORT donor ROM URL (.zip)"
+        required: true
+        type: string
+      fs_type:
+        description: "Logical partition filesystem (erofs = fits 8.5GB super, hybrid = ext4 core + erofs my_*, ext4 = all rw)"
+        required: true
+        default: "erofs"
+        type: choice
+        options:
+          - erofs
+          - hybrid
+          - ext4
+      branding:
+        description: "ROM branding preset"
+        required: true
+        default: "maxos"
+        type: choice
+        options:
+          - maxos
+          - stock
+      release_tag:
+        description: "GitHub Release tag (leave blank for auto date tag)"
+        required: false
+        default: ""
+        type: string
+      apply_brina_sm8250_fixes:
+        description: "Apply SM8250 / Android 17 fixes from ozyern/BrinaOS"
+        required: false
+        default: true
+        type: boolean
+      apply_pipa_xiaomi_shims:
+        description: "Apply SM8250 Xiaomi shims from Stefan-Atanasov/pipa-cos17-port"
+        required: false
+        default: true
+        type: boolean
+      enable_debug_bootloader:
+        description: "Set init_fatal_reboot_target=bootloader in vendor_boot cmdline"
+        required: false
+        default: false
+        type: boolean
+      upload_release:
+        description: "Publish split flashable ROM to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-port:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      BASE_ROM_URL: ${{ inputs.base_rom_url }}
+      PORT_ROM_URL: ${{ inputs.port_rom_url }}
+      FS_TYPE: ${{ inputs.fs_type }}
+      BRANDING: ${{ inputs.branding }}
+      APPLY_BRINA_FIXES: ${{ inputs.apply_brina_sm8250_fixes }}
+      APPLY_PIPA_SHIMS: ${{ inputs.apply_pipa_xiaomi_shims }}
+      DEBUG_BOOTLOADER: ${{ inputs.enable_debug_bootloader }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Free Runner Disk Space
+        run: |
+          echo "=== Disk space before cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost || true
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          echo "=== Disk space after cleanup ==="
+          df -h
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set Release Tag
+        id: meta
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="cos17-psyche-$(date -u +%Y%m%d-%H%M)"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Setup Build Environment & Tools
+        run: |
+          chmod +x scripts/*.sh steps/*.sh
+          ./scripts/setup_env.sh
+
+      - name: Fetch Base ROM, Port ROM, and Reference Repos
+        run: |
+          ./scripts/fetch_sources.sh
+
+      - name: Extract Base & Port Partition Images
+        run: |
+          ./scripts/extract_rom.sh
+
+      - name: Run Modular Psyche Porting Pipeline
+        run: |
+          set -o pipefail
+          mkdir -p out
+          sudo -E bash scripts/port_psyche.sh 2>&1 | tee out/build.log
+
+      - name: Repack Super Image & Flashable Release Archive
+        run: |
+          set -o pipefail
+          sudo -E bash scripts/package_release.sh 2>&1 | tee -a out/build.log
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.upload_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "ColorOS 17 for Xiaomi 12X (psyche) - ${{ steps.meta.outputs.tag }}"
+          draft: false
+          prerelease: true
+          body: |
+            Automated ColorOS 17 port build for **Xiaomi 12X (`psyche`, SM8250-AC)**.
+            - **Filesystem:** `${{ inputs.fs_type }}`
+            - **Branding:** `${{ inputs.branding }}`
+            - **BrinaOS SM8250 fixes:** `${{ inputs.apply_brina_sm8250_fixes }}`
+            - **pipa-cos17-port Xiaomi shims:** `${{ inputs.apply_pipa_xiaomi_shims }}`
+
+            > If the archive was split into `.001`, `.002`, etc. (to stay under GitHub's 2 GB per-asset limit), reassemble before flashing:
+            > ```bash
+            > cat *.zip.* > psyche-cos17-flashable.zip
+            > sha256sum -c SHA256SUMS.txt
+            > ```
+          files: |
+            out/release/*
+
+      - name: Upload Build Logs & Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ steps.meta.outputs.tag }}
+          path: |
+            out/build.log
+            out/partition_report.txt
+          if-no-files-found: ignore
